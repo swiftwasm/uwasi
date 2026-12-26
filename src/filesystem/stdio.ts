@@ -42,6 +42,8 @@ class WritableTextProxy implements FdEntry {
 export class ReadableTextProxy implements FdEntry {
   private encoder = new TextEncoder();
   private pending: Uint8Array | null = null;
+  /** End of file came right after data, and has not been reported yet. */
+  private ended = false;
   constructor(private readonly consume: () => string | Uint8Array | null) {}
 
   writev(_iovs: Uint8Array[]): number {
@@ -70,7 +72,10 @@ export class ReadableTextProxy implements FdEntry {
       while (remaining > 0) {
         const newData = this.consume();
         if (newData === null) {
-          return read > 0 ? read : null;
+          if (read > 0) return read;
+          const ended = this.ended;
+          this.ended = false;
+          return ended ? 0 : null;
         }
         let bytes: Uint8Array;
 
@@ -80,6 +85,7 @@ export class ReadableTextProxy implements FdEntry {
           bytes = this.encoder.encode(newData);
         }
 
+        this.ended = bytes.length === 0 && read > 0;
         if (bytes.length == 0) {
           return read;
         }

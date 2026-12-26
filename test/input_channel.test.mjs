@@ -217,6 +217,17 @@ describe("fd_read on stdin", () => {
       assert.deepStrictEqual(read(), [0, 0]);
     });
 
+    it(`${name}: end of file right after data is not lost`, () => {
+      const inputs = ["ab", ""];
+      const read = reader(
+        provider(() => (inputs.length > 0 ? inputs.shift() : null)),
+        10,
+      );
+      assert.deepStrictEqual(read(), [0, 2]);
+      assert.deepStrictEqual(read(), [0, 0]);
+      assert.deepStrictEqual(read(), [WASIAbi.WASI_ERRNO_AGAIN, 999]);
+    });
+
     it(`${name}: an empty string stays end of file`, () => {
       const read = reader(
         provider(() => ""),
