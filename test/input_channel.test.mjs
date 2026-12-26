@@ -1,4 +1,9 @@
-import { usePoll, SharedInputChannel } from "../lib/esm/index.js";
+import {
+  usePoll,
+  useMemoryFS,
+  useStdio,
+  SharedInputChannel,
+} from "../lib/esm/index.js";
 import { WASIAbi } from "../lib/esm/abi.js";
 import { Worker } from "node:worker_threads";
 import { describe, it } from "node:test";
@@ -168,11 +173,56 @@ describe("SharedInputChannel validation and stdin handler", () => {
     assert.throws(() => new SharedInputChannel(bad), /power-of-two/);
   });
 
-  it("stdin() drains buffered bytes and then reports empty", () => {
+  it("stdin() drains buffered bytes, then reports nothing yet until closed", () => {
     const channel = new SharedInputChannel(64);
     const stdin = channel.stdin();
     channel.push(new TextEncoder().encode("hello"));
     assert.deepStrictEqual(stdin(), new TextEncoder().encode("hello"));
+    assert.strictEqual(stdin(), null);
+    channel.close();
     assert.strictEqual(stdin().length, 0);
   });
+});
+
+describe("fd_read on stdin", () => {
+  const providers = {
+    useStdio: (stdin) => useStdio({ stdin }),
+    useMemoryFS: (stdin) => useMemoryFS({ withStdio: { stdin } }),
+  };
+
+  // Reads up to `length` bytes; `nread` keeps its marker when nothing wrote it.
+  function reader(feature, length) {
+    const view = new DataView(new ArrayBuffer(65536));
+    const imports = feature({}, new WASIAbi(), () => view);
+    view.setUint32(0, 1024, true);
+    view.setUint32(4, length, true);
+    return () => {
+      view.setUint32(8, 999, true);
+      const errno = imports.fd_read(0, 0, 1, 8);
+      return [errno, view.getUint32(8, true)];
+    };
+  }
+
+  for (const [name, provider] of Object.entries(providers)) {
+    it(`${name}: tells nothing yet from end of file`, () => {
+      const channel = new SharedInputChannel(64);
+      const read = reader(provider(channel.stdin()), 10);
+      assert.deepStrictEqual(read(), [WASIAbi.WASI_ERRNO_AGAIN, 999]);
+      channel.push(new Uint8Array(25));
+      assert.deepStrictEqual(read(), [0, 10]);
+      assert.deepStrictEqual(read(), [0, 10]);
+      assert.deepStrictEqual(read(), [0, 5]);
+      assert.deepStrictEqual(read(), [WASIAbi.WASI_ERRNO_AGAIN, 999]);
+      channel.close();
+      assert.deepStrictEqual(read(), [0, 0]);
+    });
+
+    it(`${name}: an empty string stays end of file`, () => {
+      const read = reader(
+        provider(() => ""),
+        10,
+      );
+      assert.deepStrictEqual(read(), [0, 0]);
+    });
+  }
 });

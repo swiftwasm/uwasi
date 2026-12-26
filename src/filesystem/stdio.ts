@@ -3,7 +3,8 @@ import { WASIFeatureProvider } from "../options.js";
 
 export interface FdEntry {
   writev(iovs: Uint8Array[]): number;
-  readv(iovs: Uint8Array[]): number;
+  /** The number of bytes read, 0 at end of file, or null when there is nothing yet. */
+  readv(iovs: Uint8Array[]): number | null;
   close(): void;
 }
 
@@ -41,7 +42,7 @@ class WritableTextProxy implements FdEntry {
 export class ReadableTextProxy implements FdEntry {
   private encoder = new TextEncoder();
   private pending: Uint8Array | null = null;
-  constructor(private readonly consume: () => string | Uint8Array) {}
+  constructor(private readonly consume: () => string | Uint8Array | null) {}
 
   writev(_iovs: Uint8Array[]): number {
     return 0;
@@ -56,7 +57,7 @@ export class ReadableTextProxy implements FdEntry {
       return result;
     }
   }
-  readv(iovs: Uint8Array[]): number {
+  readv(iovs: Uint8Array[]): number | null {
     let read = 0;
     for (const buffer of iovs) {
       let remaining = buffer.byteLength;
@@ -68,6 +69,9 @@ export class ReadableTextProxy implements FdEntry {
       }
       while (remaining > 0) {
         const newData = this.consume();
+        if (newData === null) {
+          return read > 0 ? read : null;
+        }
         let bytes: Uint8Array;
 
         if (newData instanceof Uint8Array) {
@@ -146,11 +150,15 @@ export function lineBuffered(
 }
 
 export type CharacterDeviceHandler =
-  | { read: () => string | Uint8Array }
+  | { read: () => string | Uint8Array | null }
   | { write: (lines: string | Uint8Array) => void };
 
 export type StdioOptions = {
-  stdin?: () => string | Uint8Array;
+  /**
+   * Returns the next input. An empty string or array is end of file; `null` means
+   * nothing yet, and the guest's `fd_read` fails with `AGAIN`.
+   */
+  stdin?: () => string | Uint8Array | null;
   stdout?: (lines: string | Uint8Array) => void;
   stderr?: (lines: string | Uint8Array) => void;
   outputBuffers?: boolean;
@@ -273,6 +281,7 @@ export function useStdio(useOptions: StdioOptions = {}): WASIFeatureProvider {
         const view = memoryView();
         const iovsBuffers = abi.iovViews(view, iovs, iovsLen);
         const readValue = fdEntry.readv(iovsBuffers);
+        if (readValue === null) return WASIAbi.WASI_ERRNO_AGAIN;
         view.setUint32(nread, readValue, true);
         return WASIAbi.WASI_ESUCCESS;
       },

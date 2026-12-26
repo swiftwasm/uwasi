@@ -192,10 +192,16 @@ export class SharedInputChannel {
   /**
    * A non-blocking `stdin` handler for `useStdio`/`useMemoryFS`: drains
    * whatever is buffered. Combined with `fdReadiness()`, the guest blocks in
-   * `poll_oneoff` — never in `fd_read`.
+   * `poll_oneoff` — never in `fd_read`, which fails with `AGAIN` while the
+   * channel is open and empty, and reports end of file once it is closed.
    */
-  stdin(): () => Uint8Array {
-    return () => this.consume();
+  stdin(): () => Uint8Array | null {
+    return () => {
+      // Sampled first: bytes pushed before a close are still delivered.
+      const closed = this.isClosed();
+      const bytes = this.consume();
+      return bytes.length === 0 && !closed ? null : bytes;
+    };
   }
 
   /**
