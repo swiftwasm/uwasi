@@ -529,6 +529,7 @@ export function bindFSSyscalls(
       if (file.node.type === "character") {
         if (file.node.kind === "stdio") {
           const bytesRead = file.node.entry.readv(iovViews);
+          if (bytesRead === null) return WASIAbi.WASI_ERRNO_AGAIN;
           view.setUint32(nread, bytesRead, true);
         } else {
           view.setUint32(nread, 0, true);

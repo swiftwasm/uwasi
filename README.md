@@ -101,6 +101,8 @@ const wasi = new WASI({
 
 By default, the `stdout` and `stderr` handlers are passed strings. You can pass `outputBuffers: true` to get `Uint8Array` buffers instead. Along with that, you can also pass `Uint8Array` buffers to `stdin`.
 
+An empty string or array from `stdin` means end of file. Return `null` when there is no input yet but more may come: the guest's `fd_read` then fails with `AGAIN`.
+
 ```js
 import { WASI, useStdio } from "uwasi";
 const wasi = new WASI({
@@ -209,7 +211,8 @@ fd sources), `SharedInputChannel` connects a producing thread — a worker
 pumping a pipe, or a UI thread collecting keystrokes — to the guest thread
 over a `SharedArrayBuffer` ring. `poll_oneoff` then genuinely parks the guest
 (`Atomics.wait`) until input arrives, end of file, or a clock deadline, and
-reads drain the buffer without blocking. Producer close is delivered as an
+reads drain the buffer without blocking; a read with nothing buffered fails with
+`AGAIN` until the producer closes. Producer close is delivered as an
 fd hangup event (`POLLHUP` through libc `poll`).
 
 ```js

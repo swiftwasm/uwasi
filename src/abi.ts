@@ -37,6 +37,10 @@ export class WASIAbi {
   static readonly WASI_ESUCCESS = 0;
 
   /**
+   * Resource unavailable, try again: a non-blocking read with nothing to read yet.
+   */
+  static readonly WASI_ERRNO_AGAIN = 6;
+  /**
    * Bad file descriptor.
    */
   static readonly WASI_ERRNO_BADF = 8;
